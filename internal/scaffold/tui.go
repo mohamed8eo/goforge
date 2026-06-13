@@ -7,6 +7,35 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 )
 
+// Static directory tree previews for each template.
+var templateDirTrees = map[string]string{
+	"Clean Architecture": `
+  {{.ProjectName}}/
+  ├── cmd/
+  │   └── main.go
+  ├── internal/
+  │   └── service.go
+  ├── pkg/
+  ├── go.mod
+  └── README.md
+`,
+	"Layered": `
+  {{.ProjectName}}/
+  ├── api/
+  │   └── handlers.go
+  ├── service/
+  │   └── service.go
+  ├── repo/
+  ├── go.mod
+  └── README.md
+`,
+	"Standard": `
+  {{.ProjectName}}/
+  ├── main.go
+  └── go.mod
+`,
+}
+
 type Model struct {
 	templates         []string
 	cursor            int
@@ -40,7 +69,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "ctrl+c", "q":
 			return m, tea.Quit
 		case "tab", "shift+tab":
-			// Toggle focusIndex between 0 (input) and 1 (list)
 			if len(m.templates) > 0 {
 				if m.focusIndex == 0 {
 					m.focusIndex = 1
@@ -50,19 +78,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.projectNameInput.Focus()
 				}
 			} else {
-				// always focus input if no templates
 				m.focusIndex = 0
 				m.projectNameInput.Focus()
 			}
 			return m, nil
 		}
 		if m.focusIndex == 0 {
-			// Handle text input events
 			var cmd tea.Cmd
 			m.projectNameInput, cmd = m.projectNameInput.Update(msg)
 			cmds = append(cmds, cmd)
 		} else {
-			// Handle template list navigation
 			switch msg.String() {
 			case "up", "k":
 				if m.cursor > 0 {
@@ -86,26 +111,59 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) View() string {
-	var b strings.Builder
-	// Project name Text Input
-	b.WriteString("Project Name:\n")
-	b.WriteString(m.projectNameInput.View())
-	b.WriteString("\n\n")
-	b.WriteString("Select a template:\n\n")
+	var left strings.Builder
+	left.WriteString("Project Name:\n")
+	left.WriteString(m.projectNameInput.View())
+	left.WriteString("\n\n")
+	left.WriteString("Select a template:\n\n")
 	for i, template := range m.templates {
-		cursor := " " // no cursor
+		cursor := " "
 		if m.focusIndex == 1 && m.cursor == i {
-			cursor = ">" // cursor on selected item
+			cursor = ">"
 		}
-
-		checked := " " // not selected
+		checked := " "
 		if _, ok := m.selected[i]; ok {
 			checked = "x"
 		}
-
-		// Render template
-		fmt.Fprintf(&b, "%s [%s] %s\n", cursor, checked, template)
+		fmt.Fprintf(&left, "%s [%s] %s\n", cursor, checked, template)
 	}
-	b.WriteString("\n[Tab] switches between project name and template list. Press q to quit.\n")
-	return b.String()
+	left.WriteString("\n[Tab] switches between project name and template list. Press q to quit.\n")
+
+	var right strings.Builder
+	right.WriteString("Directory Structure Preview:\n\n")
+	projectName := m.projectNameInput.Value()
+	if strings.TrimSpace(projectName) == "" {
+		projectName = "project"
+	}
+	var currentTemplate string
+	if len(m.templates) > 0 && m.cursor < len(m.templates) {
+		currentTemplate = m.templates[m.cursor]
+	}
+	tree, ok := templateDirTrees[currentTemplate]
+	if !ok {
+		right.WriteString("No preview available.\n")
+	} else {
+		preview := strings.ReplaceAll(tree, "{{.ProjectName}}", projectName)
+		right.WriteString(preview)
+	}
+
+	leftLines := strings.Split(left.String(), "\n")
+	rightLines := strings.Split(right.String(), "\n")
+	maxLines := len(leftLines)
+	if len(rightLines) > maxLines {
+		maxLines = len(rightLines)
+	}
+	var out strings.Builder
+	pad := 35 // width of left pane
+	for i := 0; i < maxLines; i++ {
+		var l, r string
+		if i < len(leftLines) {
+			l = leftLines[i]
+		}
+		if i < len(rightLines) {
+			r = rightLines[i]
+		}
+		out.WriteString(fmt.Sprintf("%-*s │ %s\n", pad, l, r))
+	}
+	return out.String()
 }
