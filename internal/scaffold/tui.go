@@ -42,6 +42,7 @@ type Model struct {
 	selected          map[int]struct{}
 	projectNameInput  textinput.Model
 	focusIndex        int // 0 = projectNameInput, 1 = template list
+	projectCreated    bool // true after simulating project creation
 }
 
 func InitialModel(templates []string) Model {
@@ -65,6 +66,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmds []tea.Cmd
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
+		if m.projectCreated {
+			// Any key after project is created exits immediately.
+			return m, tea.Quit
+		}
 		switch msg.String() {
 		case "ctrl+c", "q":
 			return m, tea.Quit
@@ -104,6 +109,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				} else {
 					m.selected[m.cursor] = struct{}{}
 				}
+			case "y":
+				m.projectCreated = true
+				return m, nil
 			}
 		}
 	}
@@ -111,6 +119,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) View() string {
+	if m.projectCreated {
+		return "\n\nProject created! Press any key to exit.\n"
+	}
 	var left strings.Builder
 	left.WriteString("Project Name:\n")
 	left.WriteString(m.projectNameInput.View())
