@@ -5,6 +5,7 @@ package cli
 
 import (
 	"log"
+	"path/filepath"
 
 	"github/mohamed8eo/goforge/internal/scaffold"
 
@@ -51,13 +52,15 @@ Examples:
 		}
 
 		if file == "" {
-			file, err = scaffold.FindDefaultConfig()
-			if err != nil {
-				log.Fatalf("error: %s\n", err.Error())
-			}
+			return scaffold.RunTUI(output, dryRun, force)
 		}
 
-		return scaffold.Run(file, output, dryRun, force)
+		projectName := filepath.Base(output)
+		if projectName == "." || projectName == string(filepath.Separator) {
+			projectName = "project"
+		}
+
+		return scaffold.Run(file, projectName, output, dryRun, force)
 	},
 }
 
