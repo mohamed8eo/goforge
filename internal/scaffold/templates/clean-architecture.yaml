@@ -1,0 +1,33 @@
+structure:
+  cmd:
+    app:
+      main.go: ""
+
+  internal:
+    delivery:
+      http:
+        user_handler.go: ""
+        auth_handler.go: ""
+
+    usecases:
+      user_service.go: ""
+      auth_service.go: ""
+
+    repository:
+      user_repo.go: ""
+      auth_repo.go: ""
+
+    entities:
+      user.go: ""
+      auth.go: ""
+
+  pkg:
+    logger:
+      logger.go: ""
+
+  configs:
+    config.yaml: ""
+
+  go.mod: ""
+  go.sum: ""
+  README.md: ""

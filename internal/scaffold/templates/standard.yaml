@@ -1,0 +1,53 @@
+structure:
+  cmd:
+    myapp:
+      main.go: ""
+
+  internal:
+    app:
+      app.go: ""
+
+    server:
+      server.go: ""
+
+  pkg:
+    utils:
+      utils.go: ""
+
+  api:
+    openapi.yaml: ""
+
+  configs:
+    config.yaml: ""
+
+  deployments:
+    docker:
+      Dockerfile: ""
+
+    kubernetes:
+      deployment.yaml: ""
+
+  scripts:
+    build.sh: ""
+
+  test:
+    integration_test.go: ""
+
+  web:
+    static:
+      app.css: ""
+
+    templates:
+      index.html: ""
+
+  docs:
+    README.md: ""
+
+  build:
+    ci:
+      github-actions.yaml: ""
+
+  go.mod: ""
+  go.sum: ""
+  README.md: ""
+  Makefile: ""
