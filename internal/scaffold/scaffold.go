@@ -39,6 +39,11 @@ var catalog = []Template{
 		Path:        "templates/standard.yaml",
 		Description: "Full layout with deployments, tests, docs, and tooling.",
 	},
+	{
+		Name:        "Custom",
+		Path:        "custom",
+		Description: "Use your own template YAML file.",
+	},
 }
 
 func Catalog() []Template {
@@ -48,9 +53,17 @@ func Catalog() []Template {
 }
 
 func LoadProject(templatePath string) (Project, error) {
-	fileContent, err := Files.ReadFile(templatePath)
+	var fileContent []byte
+	var err error
+
+	// Try reading from embedded files first
+	fileContent, err = Files.ReadFile(templatePath)
 	if err != nil {
-		return Project{}, fmt.Errorf("could not read template file: %w", err)
+		// If not found in embedded, try reading from disk
+		fileContent, err = os.ReadFile(templatePath)
+		if err != nil {
+			return Project{}, fmt.Errorf("could not read template file: %w", err)
+		}
 	}
 
 	var project Project

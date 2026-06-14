@@ -14,9 +14,9 @@ const (
 	stateNormal = iota
 	stateSuccess
 
-	defaultWidth  = 100
-	defaultHeight = 36
-	sidebarWidth  = 42
+	defaultWidth  = 160
+	defaultHeight = 50
+	sidebarWidth  = 75
 )
 
 var (
@@ -96,6 +96,7 @@ type Model struct {
 	templates        []Template
 	cursor           int
 	projectNameInput textinput.Model
+	customPathInput  textinput.Model
 	focusIndex       int
 	output           string
 	dryRun           bool
@@ -119,10 +120,20 @@ func InitialModel(templates []Template, output string, dryRun, force bool) Model
 	ti.PlaceholderStyle = lipgloss.NewStyle().Foreground(colorDim)
 	ti.Cursor.Style = lipgloss.NewStyle().Foreground(colorSelected)
 
+	cp := textinput.New()
+	cp.Placeholder = "path/to/template.yaml"
+	cp.Width = sidebarWidth - 8
+	cp.Prompt = "  > "
+	cp.PromptStyle = lipgloss.NewStyle().Foreground(colorSelected)
+	cp.TextStyle = lipgloss.NewStyle().Foreground(colorText)
+	cp.PlaceholderStyle = lipgloss.NewStyle().Foreground(colorDim)
+	cp.Cursor.Style = lipgloss.NewStyle().Foreground(colorSelected)
+
 	return Model{
 		templates:        templates,
 		cursor:           0,
 		projectNameInput: ti,
+		customPathInput:  cp,
 		focusIndex:       0,
 		output:           output,
 		dryRun:           dryRun,
@@ -174,21 +185,75 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if m.focusIndex == 0 {
 					m.focusIndex = 1
 					m.projectNameInput.Blur()
+				} else if m.focusIndex == 1 {
+					if m.templates[m.cursor].Name == "Custom" {
+						m.focusIndex = 2
+						m.customPathInput.Focus()
+					} else {
+						m.focusIndex = 0
+						m.projectNameInput.Focus()
+					}
 				} else {
 					m.focusIndex = 0
 					m.projectNameInput.Focus()
+					m.customPathInput.Blur()
 				}
 			} else {
 				m.focusIndex = 0
 				m.projectNameInput.Focus()
 			}
 			return m, nil
+		case "enter":
+			if m.focusIndex == 0 {
+				m.focusIndex = 1
+				m.projectNameInput.Blur()
+				return m, nil
+			}
+
+			if m.focusIndex == 1 && m.templates[m.cursor].Name == "Custom" {
+				m.focusIndex = 2
+				m.customPathInput.Focus()
+				return m, nil
+			}
+
+			// Confirm and generate
+			projectName := strings.TrimSpace(m.projectNameInput.Value())
+			if err := ValidateProjectName(projectName); err != nil {
+				m.statusMsg = err.Error()
+				return m, nil
+			}
+			if len(m.templates) == 0 {
+				m.statusMsg = "no templates available"
+				return m, nil
+			}
+
+			template := m.templates[m.cursor]
+			templatePath := template.Path
+			if template.Name == "Custom" {
+				templatePath = strings.TrimSpace(m.customPathInput.Value())
+				if templatePath == "" {
+					m.statusMsg = "custom template path is required"
+					return m, nil
+				}
+			}
+
+			if err := Generate(projectName, templatePath, m.output, m.dryRun, m.force); err != nil {
+				m.statusMsg = err.Error()
+				return m, nil
+			}
+
+			return m, tea.Quit
 		}
 
 		if m.focusIndex == 0 {
 			m.statusMsg = ""
 			var cmd tea.Cmd
 			m.projectNameInput, cmd = m.projectNameInput.Update(msg)
+			cmds = append(cmds, cmd)
+		} else if m.focusIndex == 2 {
+			m.statusMsg = ""
+			var cmd tea.Cmd
+			m.customPathInput, cmd = m.customPathInput.Update(msg)
 			cmds = append(cmds, cmd)
 		} else {
 			switch msg.String() {
@@ -202,30 +267,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if m.cursor < len(m.templates)-1 {
 					m.cursor++
 				}
-			case "y":
-				projectName := strings.TrimSpace(m.projectNameInput.Value())
-				if err := ValidateProjectName(projectName); err != nil {
-					m.statusMsg = err.Error()
-					return m, nil
-				}
-				if len(m.templates) == 0 {
-					m.statusMsg = "no templates available"
-					return m, nil
-				}
-
-				template := m.templates[m.cursor]
-				if err := Generate(projectName, template.Path, m.output, m.dryRun, m.force); err != nil {
-					m.statusMsg = err.Error()
-					return m, nil
-				}
-
-				if m.dryRun {
-					m.statusMsg = fmt.Sprintf("Dry run complete for \"%s\" (%s).", projectName, template.Name)
-				} else {
-					m.statusMsg = fmt.Sprintf("Project \"%s\" created with \"%s\" template.", projectName, template.Name)
-				}
-				m.state = stateSuccess
-				return m, nil
 			}
 		}
 	}
@@ -243,7 +284,16 @@ func (m Model) previewTree() string {
 		return "No preview available."
 	}
 
-	project, err := LoadProject(m.templates[m.cursor].Path)
+	template := m.templates[m.cursor]
+	templatePath := template.Path
+	if template.Name == "Custom" {
+		templatePath = strings.TrimSpace(m.customPathInput.Value())
+		if templatePath == "" {
+			return "Enter a path to preview your custom template."
+		}
+	}
+
+	project, err := LoadProject(templatePath)
 	if err != nil {
 		return fmt.Sprintf("Could not load template:\n%s", err.Error())
 	}
@@ -295,14 +345,32 @@ func (m Model) renderTemplateItem(i int, template Template) string {
 
 	var b strings.Builder
 	switch {
-	case m.cursor == i && m.focusIndex == 1:
-		b.WriteString(selectedItemStyle.Render(line))
+	case m.cursor == i && (m.focusIndex == 1 || m.focusIndex == 2):
+		activeColor := colorSelected
+		if m.focusIndex == 2 && template.Name == "Custom" {
+			activeColor = colorAccent
+		}
+
+		b.WriteString(lipgloss.NewStyle().Foreground(activeColor).Bold(true).Render(line))
 		b.WriteString("\n")
-		b.WriteString(selectedDescStyle.Render(template.Description))
+		b.WriteString(lipgloss.NewStyle().Foreground(activeColor).Render("    "+template.Description))
+
+		if template.Name == "Custom" {
+			b.WriteString("\n")
+			if m.focusIndex == 2 {
+				b.WriteString(m.customPathInput.View())
+			} else {
+				val := m.customPathInput.Value()
+				if val == "" {
+					val = m.customPathInput.Placeholder
+				}
+				b.WriteString(dimItemStyle.Render("      > "+val))
+			}
+		}
 	case m.cursor == i:
 		b.WriteString(lipgloss.NewStyle().Foreground(colorSelected).Render(line))
 		b.WriteString("\n")
-		b.WriteString(lipgloss.NewStyle().Foreground(colorSelected).Render("    "+template.Description))
+		b.WriteString(lipgloss.NewStyle().Foreground(colorSelected).Render("    " + template.Description))
 	default:
 		if m.focusIndex == 1 {
 			b.WriteString(itemStyle.Render(line))
@@ -318,13 +386,13 @@ func (m Model) renderTemplateItem(i int, template Template) string {
 
 func (m Model) renderTemplateSection() string {
 	var b strings.Builder
-	b.WriteString(m.renderSectionHeader("What template do you want to use?", sidebarWidth, m.focusIndex == 1))
+	b.WriteString(m.renderSectionHeader("What template do you want to use?", sidebarWidth, m.focusIndex == 1 || m.focusIndex == 2))
 	b.WriteString("\n")
 
 	for i, template := range m.templates {
 		b.WriteString(m.renderTemplateItem(i, template))
 		if i < len(m.templates)-1 {
-			b.WriteString("\n")
+			b.WriteString("\n\n")
 		}
 	}
 
@@ -349,19 +417,10 @@ func (m Model) renderSidebar() string {
 		Render(b.String())
 }
 
-func (m Model) alignTreeRight(tree string, width int) string {
-	lines := strings.Split(strings.TrimRight(tree, "\n"), "\n")
-	out := make([]string, len(lines))
-	for i, line := range lines {
-		out[i] = lipgloss.NewStyle().Width(width).Align(lipgloss.Right).Render(line)
-	}
-	return strings.Join(out, "\n")
-}
-
 func (m Model) renderPreview() string {
 	width := m.previewWidth()
 	header := m.renderSectionHeader("Project Structure", width, true)
-	tree := m.alignTreeRight(m.previewTree(), width)
+	tree := m.previewTree()
 	content := header + "\n" + treeStyle.Render(tree)
 
 	return lipgloss.NewStyle().
@@ -384,9 +443,9 @@ func (m Model) renderDivider(height int) string {
 func (m Model) renderFooter() string {
 	rule := footerRuleStyle.Width(m.width).Render(strings.Repeat("─", m.width))
 	help := strings.Join([]string{
-		footerKeyStyle.Render("Tab") + " next",
+		footerKeyStyle.Render("Tab/Enter") + " next",
 		footerKeyStyle.Render("j/k") + " up/down",
-		footerKeyStyle.Render("y") + " confirm",
+		footerKeyStyle.Render("Enter") + " confirm",
 		footerKeyStyle.Render("Ctrl+C") + " quit",
 	}, "   ")
 
@@ -397,12 +456,6 @@ func (m Model) renderFooter() string {
 }
 
 func (m Model) View() string {
-	if m.state == stateSuccess {
-		msg := successStyle.Render(m.statusMsg)
-		hint := footerStyle.Render("Press any key to exit")
-		return lipgloss.JoinVertical(lipgloss.Center, "", msg, "", hint)
-	}
-
 	sidebar := m.renderSidebar()
 	preview := m.renderPreview()
 	bodyHeight := max(lipgloss.Height(sidebar), lipgloss.Height(preview))
