@@ -4,10 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
 
+	"github/mohamed8eo/goforge/internal/config"
 	"gopkg.in/yaml.v3"
 )
 
@@ -142,7 +144,24 @@ func Generate(projectName, templatePath, output string, dryRun, force bool) erro
 		return fmt.Errorf("could not create project directory: %w", err)
 	}
 
-	return createStructure(projectRoot, project.Structure, force)
+	if err := createStructure(projectRoot, project.Structure, force); err != nil {
+		return err
+	}
+
+	// Auto-initialize go module
+	cfg, _ := config.LoadConfig()
+	username := cfg.GithubUsername
+	if username == "" {
+		username = "<your-username>"
+	}
+
+	cmd := exec.Command("go", "mod", "init", fmt.Sprintf("github.com/%s/%s", username, projectName))
+	cmd.Dir = projectRoot
+	if err := cmd.Run(); err != nil {
+		fmt.Printf("Warning: failed to initialize go module in %s: %v\n", projectRoot, err)
+	}
+
+	return nil
 }
 
 func Run(file, projectName, output string, dryRun, force bool) error {
@@ -184,7 +203,12 @@ func Run(file, projectName, output string, dryRun, force bool) error {
 	}
 
 	fmt.Printf("\n✅ Done! Your project \"%s\" is ready.\n", projectName)
-	fmt.Printf("   cd %s && go mod init %s\n\n", projectRoot, projectName)
+	cfg, _ := config.LoadConfig()
+	username := cfg.GithubUsername
+	if username == "" {
+		username = "<your-username>"
+	}
+	fmt.Printf("   cd %s && go mod init github.com/%s/%s\n\n", projectRoot, username, projectName)
 	return nil
 }
 

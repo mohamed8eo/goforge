@@ -3,8 +3,10 @@ package scaffold
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
+	"github/mohamed8eo/goforge/internal/config"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -93,21 +95,29 @@ var (
 )
 
 type Model struct {
-	templates        []Template
-	cursor           int
-	projectNameInput textinput.Model
-	customPathInput  textinput.Model
-	focusIndex       int
-	output           string
-	dryRun           bool
-	force            bool
-	state            int
-	statusMsg        string
-	width            int
-	height           int
+	templates           []Template
+	cursor              int
+	projectNameInput    textinput.Model
+	githubUsernameInput textinput.Model
+	customPathInput     textinput.Model
+	focusIndex          int
+	output              string
+	dryRun              bool
+	force               bool
+	state               int
+	statusMsg           string
+	width               int
+	height              int
+	githubUsername      string
 }
 
 func InitialModel(templates []Template, output string, dryRun, force bool) Model {
+	cfg, err := config.LoadConfig()
+	if err != nil {
+		// Log error to a file if needed, but for now, ignore if it just doesn't exist
+		cfg = config.Config{}
+	}
+
 	ti := textinput.New()
 	ti.Placeholder = "my-project"
 	ti.CharLimit = 64
@@ -120,6 +130,16 @@ func InitialModel(templates []Template, output string, dryRun, force bool) Model
 	ti.PlaceholderStyle = lipgloss.NewStyle().Foreground(colorDim)
 	ti.Cursor.Style = lipgloss.NewStyle().Foreground(colorSelected)
 
+	gh := textinput.New()
+	gh.Placeholder = "github-username"
+	gh.CharLimit = 39
+	gh.Width = sidebarWidth - 4
+	gh.Prompt = "> "
+	gh.PromptStyle = lipgloss.NewStyle().Foreground(colorSelected)
+	gh.TextStyle = lipgloss.NewStyle().Foreground(colorText)
+	gh.PlaceholderStyle = lipgloss.NewStyle().Foreground(colorDim)
+	gh.Cursor.Style = lipgloss.NewStyle().Foreground(colorSelected)
+
 	cp := textinput.New()
 	cp.Placeholder = "path/to/template.yaml"
 	cp.Width = sidebarWidth - 8
@@ -130,16 +150,18 @@ func InitialModel(templates []Template, output string, dryRun, force bool) Model
 	cp.Cursor.Style = lipgloss.NewStyle().Foreground(colorSelected)
 
 	return Model{
-		templates:        templates,
-		cursor:           0,
-		projectNameInput: ti,
-		customPathInput:  cp,
-		focusIndex:       0,
-		output:           output,
-		dryRun:           dryRun,
-		force:            force,
-		width:            defaultWidth,
-		height:           defaultHeight,
+		templates:           templates,
+		cursor:              0,
+		projectNameInput:    ti,
+		githubUsernameInput: gh,
+		customPathInput:     cp,
+		focusIndex:          0,
+		output:              output,
+		dryRun:              dryRun,
+		force:               force,
+		width:               defaultWidth,
+		height:              defaultHeight,
+		githubUsername:      cfg.GithubUsername,
 	}
 }
 
@@ -181,44 +203,65 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "ctrl+c":
 			return m, tea.Quit
 		case "tab":
-			if len(m.templates) > 0 {
-				if m.focusIndex == 0 {
+			if m.focusIndex == 0 {
+				if m.githubUsername == "" {
 					m.focusIndex = 1
-					m.projectNameInput.Blur()
-				} else if m.focusIndex == 1 {
-					if m.templates[m.cursor].Name == "Custom" {
-						m.focusIndex = 2
-						m.customPathInput.Focus()
-					} else {
-						m.focusIndex = 0
-						m.projectNameInput.Focus()
-					}
+					m.githubUsernameInput.Focus()
+				} else {
+					m.focusIndex = 2
+				}
+				m.projectNameInput.Blur()
+			} else if m.focusIndex == 1 {
+				m.focusIndex = 2
+				m.githubUsernameInput.Blur()
+			} else if m.focusIndex == 2 {
+				if m.templates[m.cursor].Name == "Custom" {
+					m.focusIndex = 3
+					m.customPathInput.Focus()
 				} else {
 					m.focusIndex = 0
 					m.projectNameInput.Focus()
-					m.customPathInput.Blur()
 				}
 			} else {
 				m.focusIndex = 0
 				m.projectNameInput.Focus()
+				m.customPathInput.Blur()
 			}
 			return m, nil
 		case "enter":
 			if m.focusIndex == 0 {
-				m.focusIndex = 1
+				if m.githubUsername == "" {
+					m.focusIndex = 1
+					m.githubUsernameInput.Focus()
+				} else {
+					m.focusIndex = 2
+				}
 				m.projectNameInput.Blur()
 				return m, nil
 			}
 
-			if m.focusIndex == 1 && m.templates[m.cursor].Name == "Custom" {
+			if m.focusIndex == 1 {
+				username := strings.TrimSpace(m.githubUsernameInput.Value())
+				if username == "" {
+					m.statusMsg = "github username is required"
+					return m, nil
+				}
+				m.githubUsername = username
+				config.SaveConfig(config.Config{GithubUsername: username})
 				m.focusIndex = 2
+				m.githubUsernameInput.Blur()
+				return m, nil
+			}
+
+			if m.focusIndex == 2 && m.templates[m.cursor].Name == "Custom" {
+				m.focusIndex = 3
 				m.customPathInput.Focus()
 				return m, nil
 			}
 
 			// Confirm and generate
 			projectName := strings.TrimSpace(m.projectNameInput.Value())
-			if err := ValidateProjectName(projectName); err != nil {
+			if err := ValidateProjectName(projectName); err != nil && projectName != "." {
 				m.statusMsg = err.Error()
 				return m, nil
 			}
@@ -250,7 +293,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			var cmd tea.Cmd
 			m.projectNameInput, cmd = m.projectNameInput.Update(msg)
 			cmds = append(cmds, cmd)
-		} else if m.focusIndex == 2 {
+		} else if m.focusIndex == 1 {
+			m.statusMsg = ""
+			var cmd tea.Cmd
+			m.githubUsernameInput, cmd = m.githubUsernameInput.Update(msg)
+			cmds = append(cmds, cmd)
+		} else if m.focusIndex == 3 {
 			m.statusMsg = ""
 			var cmd tea.Cmd
 			m.customPathInput, cmd = m.customPathInput.Update(msg)
@@ -337,7 +385,7 @@ func (m Model) renderTemplateItem(i int, template Template) string {
 	}
 
 	prefix := "  "
-	if m.focusIndex == 1 && m.cursor == i {
+	if m.focusIndex == 2 && m.cursor == i {
 		prefix = "> "
 	}
 
@@ -345,9 +393,9 @@ func (m Model) renderTemplateItem(i int, template Template) string {
 
 	var b strings.Builder
 	switch {
-	case m.cursor == i && (m.focusIndex == 1 || m.focusIndex == 2):
+	case m.cursor == i && (m.focusIndex == 2 || m.focusIndex == 3):
 		activeColor := colorSelected
-		if m.focusIndex == 2 && template.Name == "Custom" {
+		if m.focusIndex == 3 && template.Name == "Custom" {
 			activeColor = colorAccent
 		}
 
@@ -357,7 +405,7 @@ func (m Model) renderTemplateItem(i int, template Template) string {
 
 		if template.Name == "Custom" {
 			b.WriteString("\n")
-			if m.focusIndex == 2 {
+			if m.focusIndex == 3 {
 				b.WriteString(m.customPathInput.View())
 			} else {
 				val := m.customPathInput.Value()
@@ -372,7 +420,7 @@ func (m Model) renderTemplateItem(i int, template Template) string {
 		b.WriteString("\n")
 		b.WriteString(lipgloss.NewStyle().Foreground(colorSelected).Render("    " + template.Description))
 	default:
-		if m.focusIndex == 1 {
+		if m.focusIndex == 2 {
 			b.WriteString(itemStyle.Render(line))
 		} else {
 			b.WriteString(dimItemStyle.Render(line))
@@ -386,7 +434,7 @@ func (m Model) renderTemplateItem(i int, template Template) string {
 
 func (m Model) renderTemplateSection() string {
 	var b strings.Builder
-	b.WriteString(m.renderSectionHeader("What template do you want to use?", sidebarWidth, m.focusIndex == 1 || m.focusIndex == 2))
+	b.WriteString(m.renderSectionHeader("What template do you want to use?", sidebarWidth, m.focusIndex == 2 || m.focusIndex == 3))
 	b.WriteString("\n")
 
 	for i, template := range m.templates {
@@ -399,12 +447,39 @@ func (m Model) renderTemplateSection() string {
 	return b.String()
 }
 
+func (m Model) renderGithubUsernameSection() string {
+	var b strings.Builder
+	b.WriteString(m.renderSectionHeader("What is your GitHub username?", sidebarWidth, m.focusIndex == 1))
+	b.WriteString("\n")
+
+	if m.focusIndex == 1 {
+		b.WriteString(m.githubUsernameInput.View())
+	} else {
+		value := strings.TrimSpace(m.githubUsernameInput.Value())
+		if value == "" {
+			value = m.githubUsername
+		}
+		if value == "" {
+			value = m.githubUsernameInput.Placeholder
+		}
+		b.WriteString(dimItemStyle.Render("> " + value))
+	}
+
+	return b.String()
+}
+
 func (m Model) renderSidebar() string {
 	var b strings.Builder
 	b.WriteString(brandStyle.Render("goForge"))
 	b.WriteString("\n")
 	b.WriteString(m.renderProjectNameSection())
 	b.WriteString("\n\n")
+
+	if m.githubUsername == "" || m.focusIndex == 1 {
+		b.WriteString(m.renderGithubUsernameSection())
+		b.WriteString("\n\n")
+	}
+
 	b.WriteString(m.renderTemplateSection())
 
 	if m.statusMsg != "" {
@@ -476,8 +551,28 @@ func (m Model) View() string {
 func RunTUI(output string, dryRun, force bool) error {
 	m := InitialModel(Catalog(), output, dryRun, force)
 	p := tea.NewProgram(m, tea.WithAltScreen())
-	if _, err := p.Run(); err != nil {
+	finalModel, err := p.Run()
+	if err != nil {
 		return fmt.Errorf("tui error: %w", err)
 	}
+
+	m = finalModel.(Model)
+	if m.projectNameInput.Value() != "" {
+		projectName := strings.TrimSpace(m.projectNameInput.Value())
+		displayProjectName := projectName
+		if projectName == "." {
+			abs, _ := filepath.Abs(".")
+			displayProjectName = filepath.Base(abs)
+		}
+		
+		projectRoot := filepath.Join(output, projectName)
+		username := m.githubUsername
+		if username == "" {
+			username = "<your-username>"
+		}
+		fmt.Printf("\n✅ Done! Your project \"%s\" is ready.\n", displayProjectName)
+		fmt.Printf("   cd %s && go mod init github.com/%s/%s\n\n", projectRoot, username, displayProjectName)
+	}
+
 	return nil
 }
