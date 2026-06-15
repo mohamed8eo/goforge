@@ -228,15 +228,31 @@ func (m Model) runInstall() tea.Cmd {
 	}
 }
 
-func (m Model) scrollToFocus() {
+func (m *Model) scrollToFocus() {
 	if !m.ready {
 		return
 	}
-	targetY := 0
+
+	top := 0
 	for i := 0; i < m.focusIndex; i++ {
-		targetY += lipgloss.Height(m.renderCategory(i)) + 2 
+		top += lipgloss.Height(m.renderCategory(i)) + 2
 	}
-	m.viewport.YOffset = targetY
+	bottom := top + lipgloss.Height(m.renderCategory(m.focusIndex))
+
+	// If the current category is already visible, don't scroll
+	if top >= m.viewport.YOffset && bottom <= m.viewport.YOffset+m.viewport.Height {
+		return
+	}
+
+	// If the top is above the viewport, scroll up to the top of the category
+	if top < m.viewport.YOffset {
+		m.viewport.YOffset = top
+	}
+
+	// If the bottom is below the viewport, scroll down just enough to show the bottom
+	if bottom > m.viewport.YOffset+m.viewport.Height {
+		m.viewport.YOffset = bottom - m.viewport.Height
+	}
 }
 
 func (m Model) renderCategory(catIdx int) string {
