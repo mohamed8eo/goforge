@@ -30,6 +30,4 @@ structure:
   configs:
     app.yaml: ""
 
-  go.mod: ""
-  go.sum: ""
   README.md: ""

@@ -49,7 +49,14 @@ var (
 			Bold(true)
 )
 
-type installMsg struct{ err error }
+type installResult struct {
+	name string
+	err  error
+}
+
+type installMsg struct {
+	results []installResult
+}
 
 type Model struct {
 	categories  []Category
@@ -64,6 +71,7 @@ type Model struct {
 	quitting    bool
 	installing  bool
 	isDone      bool
+	installResults []installResult
 	viewport    viewport.Model
 	spinner     spinner.Model
 	ready       bool
@@ -113,6 +121,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case installMsg:
 			m.installing = false
 			m.isDone = true
+			m.installResults = msg.results
 			return m, tea.Quit
 		}
 		return m, tea.Batch(cmds...)
@@ -204,13 +213,15 @@ func (m *Model) confirmCurrent() {
 func (m Model) runInstall() tea.Cmd {
 	return func() tea.Msg {
 		time.Sleep(1 * time.Second)
+		var results []installResult
 		for i, cat := range m.categories {
 			if cat.IsMulti {
 				for itemIdx, selected := range m.multiSel[i] {
 					if selected {
 						dep := cat.Dependencies[itemIdx]
 						if dep.Path != "" {
-							exec.Command("go", "get", dep.Path).Run()
+							err := exec.Command("go", "get", dep.Path).Run()
+							results = append(results, installResult{name: dep.Name, err: err})
 						}
 					}
 				}
@@ -219,12 +230,13 @@ func (m Model) runInstall() tea.Cmd {
 				if selIdx != -1 {
 					dep := cat.Dependencies[selIdx]
 					if dep.Path != "" {
-						exec.Command("go", "get", dep.Path).Run()
+						err := exec.Command("go", "get", dep.Path).Run()
+						results = append(results, installResult{name: dep.Name, err: err})
 					}
 				}
 			}
 		}
-		return installMsg{err: nil}
+		return installMsg{results: results}
 	}
 }
 
@@ -369,7 +381,24 @@ func RunTUI() error {
 
 	m = finalModel.(Model)
 	if m.isDone {
-		fmt.Println("\n✅ Done! Your dependencies were successfully forged.")
+		var failed []installResult
+		succeeded := 0
+		for _, r := range m.installResults {
+			if r.err != nil {
+				failed = append(failed, r)
+			} else {
+				succeeded++
+			}
+		}
+
+		if len(failed) == 0 {
+			fmt.Printf("\n✅ All %d dependencies installed successfully.\n", succeeded)
+		} else {
+			fmt.Printf("\n⚠️  %d installed, %d failed:\n", succeeded, len(failed))
+			for _, r := range failed {
+				fmt.Printf("   ✗ %s — %v\n", r.name, r.err)
+			}
+		}
 	}
 
 	return nil

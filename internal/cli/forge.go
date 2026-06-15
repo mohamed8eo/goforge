@@ -1,7 +1,7 @@
 package cli
 
 import (
-	"github/mohamed8eo/goforge/internal/forge"
+	"github.com/mohamed8eo/goforge/internal/forge"
 	"github.com/spf13/cobra"
 )
 

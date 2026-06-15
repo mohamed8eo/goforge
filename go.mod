@@ -1,4 +1,4 @@
-module github/mohamed8eo/goforge
+module github.com/mohamed8eo/goforge
 
 go 1.26.4
 

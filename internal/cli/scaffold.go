@@ -7,7 +7,7 @@ import (
 	"log"
 	"path/filepath"
 
-	"github/mohamed8eo/goforge/internal/scaffold"
+	"github.com/mohamed8eo/goforge/internal/scaffold"
 
 	"github.com/spf13/cobra"
 )
@@ -21,7 +21,7 @@ folder structure with all the files and directories defined in it.
 If no file is provided, goforge looks for:
   1. goforge.yaml       (current directory)
   2. .goforge.yaml      (current directory)
-  3. ~/.config/goforge/default.yaml
+  3. Interactive TUI will be launched with embedded templates
 
 Examples:
   goforge scaffold                        # uses goforge.yaml in cwd

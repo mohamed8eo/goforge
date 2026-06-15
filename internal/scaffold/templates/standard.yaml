@@ -47,7 +47,5 @@ structure:
     ci:
       github-actions.yaml: ""
 
-  go.mod: ""
-  go.sum: ""
   README.md: ""
   Makefile: ""
