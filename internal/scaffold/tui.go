@@ -110,6 +110,7 @@ type Model struct {
 	width               int
 	height              int
 	githubUsername      string
+	cancel              bool
 }
 
 func InitialModel(templates []Template, output string, dryRun, force bool) Model {
@@ -201,6 +202,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyMsg:
 		switch msg.String() {
 		case "ctrl+c":
+			m.cancel = true
 			return m, tea.Quit
 
 		case "tab":
@@ -569,25 +571,27 @@ func RunTUI(output string, dryRun, force bool) error {
 
 	m = finalModel.(Model)
 	projectName := strings.TrimSpace(m.projectNameInput.Value())
-	if projectName != "" {
-		projectPath := projectName
-		if projectName == "." {
-			projectPath = output
-		} else {
-			projectPath = filepath.Join(output, projectName)
-		}
-
-		if !dryRun {
-			if err := config.InitGoModule(projectName, output, m.githubUsername); err != nil {
-				fmt.Printf("Warning: %s\n", err)
+	if !m.cancel {
+		if projectName != "" {
+			projectPath := projectName
+			if projectName == "." {
+				projectPath = output
+			} else {
+				projectPath = filepath.Join(output, projectName)
 			}
-		}
 
-		fmt.Printf("\n✅ Project created successfully.\n")
-		if projectName != "." {
-			fmt.Printf("   cd %s\n", projectPath)
+			if !dryRun {
+				if err := config.InitGoModule(projectName, output, m.githubUsername); err != nil {
+					fmt.Printf("Warning: %s\n", err)
+				}
+			}
+
+			fmt.Printf("\n✅ Project created successfully.\n")
+			if projectName != "." {
+				fmt.Printf("   cd %s\n", projectPath)
+			}
+			fmt.Println()
 		}
-		fmt.Println()
 	}
 
 	return nil
